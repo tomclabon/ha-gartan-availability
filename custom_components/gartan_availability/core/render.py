@@ -11,7 +11,7 @@ import io
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
 
-from .const import ON_STATUSES, SLOT, STATUS_OFF_STATION, STATUS_UNKNOWN
+from .const import ON_STATUSES, SLOT, STATUS_AT_INCIDENT, STATUS_OFF_STATION, STATUS_UNKNOWN
 from .view import View
 
 # colours (RGB)
@@ -23,7 +23,8 @@ NO_DATA = (85, 85, 92)  # appliance status unknown and you not on, or no data
 BOTH = (0, 255, 0)  # appliance on and you on
 APP_ONLY = (0, 0, 255)  # appliance on, you not
 ME_ONLY = (255, 165, 0)  # you on, appliance not
-OUT = (255, 51, 255)  # appliance out on a call
+INCIDENT = (255, 48, 48)  # appliance at an incident (call-out)
+AWAY = (255, 51, 255)  # appliance off station (Gartan's colour), e.g. drill elsewhere
 HOUR_TICK = (110, 110, 116)  # subtle hourly marks
 NOW = (255, 255, 255)
 WARN = (239, 83, 80)
@@ -117,8 +118,10 @@ def _day_slots(view: View, tz: tzinfo, first: date, days: int):
 
 
 def slot_colour(app_status: str | None, me_on: bool) -> tuple[int, int, int]:
+    if app_status == STATUS_AT_INCIDENT:
+        return INCIDENT
     if app_status == STATUS_OFF_STATION:
-        return OUT
+        return AWAY
     app_on = app_status in ON_STATUSES
     if app_on and me_on:
         return BOTH
@@ -153,7 +156,7 @@ def render_week_png(inp: RenderInput, width: int = 1000) -> bytes:
 
     # top bar: legend (aligned with the bars) left, freshness right
     x, y = x0, pad
-    for colour, label in ((APP_ONLY, inp.appliance), (ME_ONLY, "You"), (BOTH, "Both"), (OUT, "Out")):
+    for colour, label in ((APP_ONLY, inp.appliance), (ME_ONLY, "You"), (BOTH, "Both"), (INCIDENT, "Incident"), (AWAY, "Off stn")):
         d.rounded_rectangle((x, y + px(4), x + px(16), y + px(20)), radius=px(3), fill=colour)
         x += px(21)
         d.text((x, y), label, font=f_top, fill=TEXT)
@@ -333,7 +336,7 @@ def render_callouts_png(inp: RenderInput, size: int = 400, max_rows: int = 5) ->
         live = c.end > inp.now
         minutes = int((min(c.end, inp.now) - c.start).total_seconds() // 60)
         dur = "now" if live else (f"{minutes // 60}h{minutes % 60:02d}" if minutes >= 60 else f"{minutes}m")
-        colour = OUT if live else (ME_ONLY if c.me else MUTED)
+        colour = INCIDENT if live else (ME_ONLY if c.me else MUTED)
         dw = d.textlength(dur, font=f_row)
         d.text((size - pad - dw, y), dur, font=f_row, fill=colour)
         d.text((pad, y), _fit(d, when, f_row, size - 2 * pad - dw - px(10)), font=f_row, fill=colour)

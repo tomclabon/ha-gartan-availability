@@ -50,7 +50,7 @@ lower case, e.g. `kt52p1`. You can rename any entity in the UI.
 |---|---|
 | `calendar.gartan_availability_<appliance>` | On-the-run periods (Available or Alternate), plus "out on a call" |
 | `binary_sensor.gartan_availability_<appliance>_on_the_run` | On the run now; attribute `status` |
-| `binary_sensor.gartan_availability_<appliance>_deployed` | Out on a call (Off Station) now |
+| `binary_sensor.gartan_availability_<appliance>_deployed` | At an incident now |
 | `sensor.gartan_availability_<appliance>_next_on_the_run` / `_next_off_the_run` | Timestamps; unknown while out on a call |
 | `image.gartan_availability_<appliance>_week` | Week-at-a-glance picture: the appliance and you, 7 days |
 
@@ -90,7 +90,8 @@ attributes `actual`, `contract`, `difference`, `under_contract` and `complete`;
 `week_contract` and `week_scheduled`, Gartan's figures for the whole week.
 
 **Call-outs**
-- A run of Off Station slots on an appliance counts as one call-out. You count as
+- A run of At Incident slots on an appliance counts as one call-out (Off Station
+  does not). You count as
   on it if you were on call when it started; Gartan doesn't record who rode.
 - Per appliance there are `sensor.gartan_availability_<appliance>_call_outs_<period>`
   and `..._my_call_outs_<period>`, for the same four periods.
@@ -128,7 +129,8 @@ picture about hourly and on tap, and the picture is drawn fresh each time.
 | Green | Appliance on the run and you on call |
 | Blue | Appliance on, you not |
 | Amber | You on, appliance not |
-| Pink | Appliance out on a call |
+| Red | Appliance at an incident (call-out) |
+| Pink | Appliance off station (e.g. drill at another station) |
 | Dark grey | Neither |
 | Light grey | Appliance status unknown, or no data |
 
@@ -177,7 +179,7 @@ people:
     expiring: ["BA"]                 # skills Gartan shows in red
     slots: "1111000bbbb…"            # 1 on, 0 off, b bookable (unbooked, can book)
 legend:
-  appliance: {A: available, L: alternate, O: off_the_run, S: off_station, "?": unknown}
+  appliance: {A: available, L: alternate, O: off_the_run, S: off_station, I: at_incident, "?": unknown}
   person: {"1": on, "0": off, b: bookable}
 ```
 
@@ -197,9 +199,11 @@ For example, the people on now who hold a given skill:
    | map(attribute='name') | list }}
 ```
 
-While an appliance is out on a call, Gartan marks every future slot Off Station.
-The integration replaces those future slots with the last schedule seen before the
-call-out (kept in `.storage`), so the export and calendars stay useful.
+While an appliance is away, Gartan can paint every remaining slot with the away
+status. The integration spots that pattern: away now, and the run continues without
+a break to the end of the day. It replaces those future slots with the last schedule
+seen before the appliance left (kept in `.storage`). A planned absence, such as a
+drill elsewhere from 19:00 to 21:00, is shown as Gartan has it.
 
 ## Refresh settings
 
@@ -221,8 +225,10 @@ today is stale after 3 × Today refresh (at least 15 min), and other days after
 
 - Fetches today every 5 minutes and the full 7 days hourly, at 15-minute resolution
   (see Refresh settings).
-- Appliance status comes from the appliance cell's title. Only Available, Alternate,
-  Off the Run and Off Station have been seen. Anything else counts as not on the run
+- Appliance status comes from the appliance cell's title. Available and Alternate
+  mean on the run, Off the Run means not, and At Incident means out on a call.
+  Off Station means away from the station but not on a call (e.g. a drill
+  elsewhere): it isn't a call-out and doesn't count as deployed. Anything else counts as not on the run
   and raises an attention issue with the exact text.
 - A person cell counts as on when it is white (contracted) or booked Available or
   Co-responder. "Bookable" means a blue-dash cell with no booking. Unknown booking

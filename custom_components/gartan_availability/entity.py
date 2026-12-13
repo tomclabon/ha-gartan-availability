@@ -9,15 +9,21 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import json
+from pathlib import Path
+
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_BRIGADE_NAME, DOMAIN
 from .coordinator import GartanCoordinator
-from .core.const import ON_STATUSES, SLOT, STATUS_OFF_STATION
+from .core.const import ON_STATUSES, SLOT, STATUS_AT_INCIDENT
 from .core.model import runs_from_flags
 from .core.view import ApplianceView, View
+
+
+VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
 
 
 def appliance_runs(app: ApplianceView, view: View) -> list[tuple[datetime, datetime]]:
@@ -42,10 +48,10 @@ def status_now(app: ApplianceView, view: View) -> str | None:
 def shout_span(app: ApplianceView, view: View) -> tuple[datetime, datetime] | None:
     """(start of the current out-on-a-call run, end of the current slot)."""
     i = live_index(view)
-    if i is None or app.effective[i] != STATUS_OFF_STATION:
+    if i is None or app.effective[i] != STATUS_AT_INCIDENT:
         return None
     j = i
-    while j > 0 and app.effective[j - 1] == STATUS_OFF_STATION:
+    while j > 0 and app.effective[j - 1] == STATUS_AT_INCIDENT:
         j -= 1
     return view.timeline.starts[j], view.timeline.starts[i] + SLOT
 
@@ -73,6 +79,7 @@ class GartanEntity(CoordinatorEntity[GartanCoordinator]):
             manufacturer="Gartan Availability",
             model=str(entry.data.get(CONF_BRIGADE_NAME, "")) or None,
             entry_type=DeviceEntryType.SERVICE,
+            sw_version=VERSION,
         )
 
     @property
@@ -94,6 +101,7 @@ class ApplianceEntity(GartanEntity):
             manufacturer="Gartan Availability",
             model="Appliance",
             entry_type=DeviceEntryType.SERVICE,
+            sw_version=VERSION,
             via_device=(DOMAIN, entry.entry_id),
         )
 

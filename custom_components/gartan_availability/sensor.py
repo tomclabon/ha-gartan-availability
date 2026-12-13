@@ -26,7 +26,7 @@ PERIOD_NAMES = {
     "last_52_weeks": "last 52 weeks",
     "since_start": "since start",
 }
-from .core.const import STATUS_OFF_STATION
+from .core.const import STATUS_AT_INCIDENT
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
@@ -75,7 +75,7 @@ class ApplianceNext(ApplianceEntity, SensorEntity):
     @property
     def native_value(self) -> datetime | None:
         app, view = self.app, self.view
-        if app is None or status_now(app, view) == STATUS_OFF_STATION:
+        if app is None or status_now(app, view) == STATUS_AT_INCIDENT:
             return None  # out on a call: its schedule is unreliable until it returns
         nxt_on, nxt_off, _ = next_on_off(
             appliance_runs(app, view), dt_util.utcnow(), view.timeline.end

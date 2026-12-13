@@ -5,7 +5,7 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass, Bina
 from homeassistant.util import dt as dt_util
 
 from .coordinator import selected_appliances
-from .core.const import ON_STATUSES, STATUS_OFF_STATION
+from .core.const import ON_STATUSES, STATUS_AT_INCIDENT
 from .entity import ApplianceEntity, GartanEntity, me_on_now, status_now
 
 
@@ -15,7 +15,7 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
     for label in selected_appliances(entry):
         entities += [
             ApplianceFlag(c, label, "on_the_run", "On the run", ON_STATUSES, BinarySensorDeviceClass.RUNNING),
-            ApplianceFlag(c, label, "deployed", "Deployed", frozenset({STATUS_OFF_STATION}), None),
+            ApplianceFlag(c, label, "deployed", "Deployed", frozenset({STATUS_AT_INCIDENT}), None),
         ]
     async_add_entities(entities)
 

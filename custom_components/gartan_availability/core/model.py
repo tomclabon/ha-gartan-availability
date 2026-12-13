@@ -28,6 +28,7 @@ class Timeline:
     starts: list[datetime]
     appliances: dict[str, list[str]]  # label -> raw status per slot
     series: dict[str, Series]
+    day_ends: list[int] = field(default_factory=list)  # index after each day's last slot
 
     def index_at(self, t: datetime) -> int | None:
         if not self.starts:
@@ -40,6 +41,10 @@ class Timeline:
     @property
     def end(self) -> datetime | None:
         return self.starts[-1] + SLOT if self.starts else None
+
+    def day_end(self, i: int) -> int:
+        """Index just after the last slot of the day containing slot i."""
+        return next((e for e in self.day_ends if e > i), len(self.starts))
 
     def on_at(self, i: int) -> list[Series]:
         return [s for s in self.series.values() if s.on[i]]
@@ -56,6 +61,7 @@ def build_timeline(days: Iterable[DaySchedule]) -> Timeline:
     starts: list[datetime] = []
     appliances: dict[str, list[str]] = {}
     series: dict[str, Series] = {}
+    day_ends: list[int] = []
     for day in sorted(days, key=lambda d: d.date):
         n = len(day.slot_starts)
         off = len(starts)
@@ -90,7 +96,9 @@ def build_timeline(days: Iterable[DaySchedule]) -> Timeline:
         for label, statuses in appliances.items():
             if len(statuses) < off + n:
                 statuses.extend([STATUS_UNKNOWN] * (off + n - len(statuses)))
-    return Timeline(starts, appliances, series)
+        day_ends.append(off + n)
+    return Timeline(starts, appliances, series, day_ends)
+
 
 
 def runs_from_flags(tl: Timeline, flags: Sequence[bool]) -> list[tuple[datetime, datetime]]:

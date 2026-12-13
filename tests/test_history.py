@@ -52,7 +52,7 @@ class EmployeeViewTests(unittest.TestCase):
 class CallOutTests(unittest.TestCase):
     def test_record_day(self):
         people = crew(me_cells=window("02:00", "03:00", "on", "off"))
-        p1 = window("02:00", "04:00", "Off Station", "Available")
+        p1 = window("02:00", "04:00", "At Incident", "Available")
         rec = record_day(day(date(2026, 10, 30), people, p1))
         self.assertEqual(rec.on_minutes, 60)
         self.assertEqual(len(rec.callouts), 1)
@@ -61,8 +61,28 @@ class CallOutTests(unittest.TestCase):
 
     def test_not_mine_when_off_at_start(self):
         people = crew(me_cells=window("03:00", "05:00", "on", "off"))
-        rec = record_day(day(date(2026, 10, 30), people, window("02:00", "04:00", "Off Station", "Available")))
+        rec = record_day(day(date(2026, 10, 30), people, window("02:00", "04:00", "At Incident", "Available")))
         self.assertFalse(rec.callouts[0].me)
+
+    def test_off_station_is_not_a_callout(self):
+        def p1(i):
+            if 8 <= i < 10:
+                return "Off Station"  # e.g. drill at another station
+            if 10 <= i < 16:
+                return "At Incident"
+            if 40 <= i < 50:
+                return "Off Station"
+            return "Available"
+        rec = record_day(day(date(2026, 10, 30), crew(me_cells="on"), p1))
+        self.assertEqual(len(rec.callouts), 1)
+        c = rec.callouts[0]
+        self.assertEqual(((c.start.hour, c.start.minute), c.end.hour), ((2, 30), 4))
+
+    def test_old_ledger_refetches_days_keeps_weeks(self):
+        old = {"weeks": {"2026-11-02": [51, 28]}, "days": {"2026-10-30": {"m": 60, "c": []}}}
+        led = Ledger.from_json(old)  # no "v": version 1
+        self.assertIn(date(2026, 11, 2), led.weeks)
+        self.assertEqual(led.days, {})
 
     def test_merge_across_midnight(self):
         a = CallOut("P1", datetime(2026, 10, 30, 23, 0, tzinfo=U), datetime(2026, 10, 31, 0, 0, tzinfo=U), 4, True)
@@ -137,7 +157,7 @@ class SummaryTests(unittest.TestCase):
         today = day(
             date(2026, 11, 4),
             crew(me_cells="off"),
-            window("09:00", "10:00", "Off Station", "Available"),
+            window("09:00", "10:00", "At Incident", "Available"),
         )
         view = build_view([today], CoreConfig(), {}, self.NOW)
         cos = all_callouts(led, view, self.NOW)
@@ -149,7 +169,7 @@ class SummaryTests(unittest.TestCase):
 
     def test_future_pink_not_counted(self):
         led = self.ledger()
-        today = day(date(2026, 11, 4), crew(), window("11:00", "24:00", "Off Station", "Available"))
+        today = day(date(2026, 11, 4), crew(), window("11:00", "24:00", "At Incident", "Available"))
         view = build_view([today], CoreConfig(), {}, self.NOW)
         cos = all_callouts(led, view, self.NOW)
         self.assertEqual(len(cos), 1)

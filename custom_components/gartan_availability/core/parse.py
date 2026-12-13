@@ -118,7 +118,7 @@ class DaySchedule:
 
 _PERSON_ID = re.compile(r"^emp(RO)?_(\d+)-(\d+)$")
 _APP_ID = re.compile(r"^app_(\d+)_(\d+)$")
-_STATUS_TEXT = re.compile(r"\)\s*(.+?)\s*$")
+_STATUS_TEXT = re.compile(r"\d{4}\s*-\s*\d{4}\s*\)\s*(.+?)\s*$")
 _CREW = re.compile(r"\((\d+)\)")
 
 
@@ -152,10 +152,20 @@ def classify_cell(attrs: dict[str, str]) -> tuple[bool, bool, str | None, str | 
     return False, False, "class:" + (attrs.get("class", "") or "none"), "no code"
 
 
+def normalise_status(text: str) -> str:
+    """Lower-case, any whitespace (incl. non-breaking) collapsed, and a trailing
+    count such as "(3)" removed: "At\xa0Incident (3)" -> "at incident"."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    text = re.sub(r"\s*\(\s*\d+\s*\)$", "", text)
+    return text.lower()
+
+
 def parse_status(title: str) -> tuple[str, str | None]:
+    """Status from an appliance cell title like "KT52P1 (0000 - 0015) At Incident".
+    Returns (status, None), or (STATUS_UNKNOWN, raw text) if not recognised."""
     m = _STATUS_TEXT.search(title or "")
     raw = m.group(1) if m else (title or "")
-    status = STATUS_BY_TEXT.get(raw.strip().lower())
+    status = STATUS_BY_TEXT.get(normalise_status(raw))
     return (status, None) if status else (STATUS_UNKNOWN, raw)
 
 
@@ -280,7 +290,8 @@ def parse_day(html: str, day: date, tz: tzinfo) -> DaySchedule:
         )
     for raw in sorted(unknown_status):
         issues[f"status_{raw}"] = (
-            f"Unknown appliance status {raw!r}; treated as not on the run"
+            f"Unknown appliance status {raw!r} (normalised {normalise_status(raw)!r}); "
+            "treated as not on the run"
         )
     crew_out = {
         label: [app_crew.get(label, {}).get(i) for i in range(n)] for label in appliances

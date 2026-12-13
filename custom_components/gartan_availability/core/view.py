@@ -13,7 +13,8 @@ from .const import (
     PERSON_ON,
     SLOT,
     STATUS_CHAR,
-    STATUS_OFF_STATION,
+    AWAY_STATUSES,
+    STATUS_AT_INCIDENT,
     STATUS_UNKNOWN,
 )
 from .model import Timeline, build_timeline
@@ -64,23 +65,34 @@ def appliance_labels(days: Iterable[DaySchedule]) -> list[str]:
 def effective_status(
     tl: Timeline, raw: list[str], baseline: dict[str, str], now: datetime
 ) -> tuple[list[str], dict[str, str], bool]:
-    """While an appliance is out, Gartan shows every future slot as Off Station.
-    For those future slots, use the last schedule seen before the call-out."""
+    """While an appliance is away, Gartan can paint every future slot with the away
+    status. That repaint looks like: away now, and the away run continues without a
+    break to at least the end of today. Only those future slots are replaced with
+    the last schedule seen before it left; a planned absence (e.g. a drill at
+    another station 19:00-21:00) is shown as Gartan has it. Deployed means at an
+    incident now."""
     cur = tl.index_at(now)
     cur_start = tl.starts[cur] if cur is not None else now
+    repaint: set[int] = set()
+    if cur is not None and raw[cur] in AWAY_STATUSES:
+        j = cur
+        while j + 1 < len(raw) and raw[j + 1] in AWAY_STATUSES:
+            j += 1
+        if j + 1 >= tl.day_end(cur):  # runs to the end of today (or beyond): a repaint
+            repaint = {i for i in range(cur + 1, j + 1) if tl.starts[i] > now}
     eff: list[str] = []
     new: dict[str, str] = {}
-    for s, status in zip(tl.starts, raw):
+    for i, (s, status) in enumerate(zip(tl.starts, raw)):
         iso = s.isoformat()
-        if status == STATUS_OFF_STATION:
-            eff.append(STATUS_OFF_STATION if s <= now else baseline.get(iso, STATUS_UNKNOWN))
-            if iso in baseline and s >= cur_start:
+        if i in repaint:
+            eff.append(baseline.get(iso, STATUS_UNKNOWN))
+            if iso in baseline:
                 new[iso] = baseline[iso]
         else:
             eff.append(status)
             if s >= cur_start:
                 new[iso] = status
-    deployed = cur is not None and eff[cur] == STATUS_OFF_STATION
+    deployed = cur is not None and eff[cur] == STATUS_AT_INCIDENT
     return eff, new, deployed
 
 

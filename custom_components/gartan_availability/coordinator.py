@@ -31,7 +31,7 @@ from .const import (
     WEEK_INTERVAL,
 )
 from .core.client import AuthError, FetchError, GartanClient
-from .core.const import STATUS_OFF_STATION
+from .core.const import STATUS_AT_INCIDENT, STATUS_OFF_STATION
 from .core.parse import DaySchedule, parse_day
 from .core.view import CoreConfig, View, appliance_labels, build_view
 
@@ -211,8 +211,10 @@ class GartanCoordinator(DataUpdateCoordinator[View]):
     async def _maybe_capture(self, view: View, today: date) -> None:
         reasons = set(view.issues)
         if any(
-            STATUS_OFF_STATION in a.raw or a.deployed for a in view.appliances.values()
+            STATUS_AT_INCIDENT in a.raw or a.deployed for a in view.appliances.values()
         ):
+            reasons.add("at_incident")
+        if any(STATUS_OFF_STATION in a.raw for a in view.appliances.values()):
             reasons.add("off_station")
         new = reasons - self._captured
         if not new or today not in self._raw:

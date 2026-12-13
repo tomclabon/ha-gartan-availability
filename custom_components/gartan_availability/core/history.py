@@ -1,8 +1,8 @@
 """History ledger: weekly contract figures, per-day on-call minutes and call-outs.
 Stdlib only. Holds Gartan's past, so it can be rebuilt from Gartan at any time.
 
-Call-outs: a run of contiguous "Off Station" slots on an appliance row is one
-call-out. You count as on it if you were on call when it started.
+Call-outs: a run of contiguous "At Incident" slots on an appliance row is one
+call-out ("Off Station" is not: that's e.g. a drill at another station). You count as on it if you were on call when it started.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Iterable
 
-from .const import SLOT, STATUS_OFF_STATION
+from .const import SLOT, STATUS_AT_INCIDENT
 from .model import build_timeline
 from .parse import DaySchedule, WeekHours
 from .view import View, find_me
@@ -46,6 +46,13 @@ class DayRecord:
         return cls(day, int(v.get("m", 0)), [CallOut.from_json(c) for c in v.get("c", [])])
 
 
+# Bump when the way days are interpreted changes; older day records are then
+# re-fetched (weekly hours don't depend on it and are kept).
+# 2: "At Incident" counts as out on a call.
+# 3: only "At Incident" is a call-out ("Off Station" is not).
+LEDGER_VERSION = 3
+
+
 @dataclass
 class Ledger:
     weeks: dict[date, WeekHours] = field(default_factory=dict)
@@ -54,6 +61,7 @@ class Ledger:
 
     def to_json(self) -> dict:
         return {
+            "v": LEDGER_VERSION,
             "weeks": {d.isoformat(): [w.contract, w.actual] for d, w in self.weeks.items()},
             "empty": sorted(d.isoformat() for d in self.empty_windows),
             "days": {d.isoformat(): r.to_json() for d, r in self.days.items()},
@@ -68,6 +76,8 @@ class Ledger:
             d = date.fromisoformat(k)
             led.weeks[d] = WeekHours(d, float(c), float(a))
         led.empty_windows = {date.fromisoformat(k) for k in v.get("empty", [])}
+        if v.get("v", 1) < LEDGER_VERSION:
+            return led  # day records out of date: the loader fetches them again
         for k, r in v.get("days", {}).items():
             d = date.fromisoformat(k)
             led.days[d] = DayRecord.from_json(d, r)
@@ -110,7 +120,7 @@ def callouts_from(view_or_day, me_name: str = "", upto: datetime | None = None) 
     out: list[CallOut] = []
     for label, raw in tl.appliances.items():
         flags = [
-            st == STATUS_OFF_STATION and (upto is None or tl.starts[i] <= upto)
+            st == STATUS_AT_INCIDENT and (upto is None or tl.starts[i] <= upto)
             for i, st in enumerate(raw)
         ]
         for a, b in _runs(flags):

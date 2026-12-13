@@ -69,7 +69,10 @@ class ParseTests(unittest.TestCase):
     def test_status_text(self):
         self.assertEqual(parse_status("KT52P1 (0000 - 0015) Available")[0], "available")
         self.assertEqual(parse_status("KT52P1 (0000 - 0015) Off Station")[0], "off_station")
+        self.assertEqual(parse_status("KT52P1 (0000 - 0015) At Incident")[0], "at_incident")
         self.assertEqual(parse_status("KT52P1 (0000 - 0015) Intermediate"), ("unknown", "Intermediate"))
+        for raw in ("At\xa0Incident", "At  Incident", "At Incident (3)", "AT INCIDENT"):
+            self.assertEqual(parse_status(f"KT52P1 (1830 - 1845) {raw}")[0], "at_incident", raw)
 
     def test_unknown_status_raises_issue(self):
         day = day_for(crew(), p1=lambda i: "Intermediate")
@@ -145,12 +148,39 @@ class CallOutTests(unittest.TestCase):
     def test_baseline_used_for_future_pink(self):
         start = datetime(2026, 11, 2, 0, 0, tzinfo=timezone.utc)
         base = {"KT52P1": {(start + i * timedelta(minutes=15)).isoformat(): "available" for i in range(N)}}
-        view = view_for(crew(), p1=window("07:00", "24:00", "Off Station", "Available"), baseline=base)
+        view = view_for(crew(), p1=window("07:00", "24:00", "At Incident", "Available"), baseline=base)
         app = view.appliances["KT52P1"]
         self.assertTrue(app.deployed)
         tl = view.timeline
+        self.assertEqual(app.effective[tl.index_at(NOW)], "at_incident")
+        self.assertEqual(app.effective[tl.index_at(NOW + timedelta(hours=4))], "available")
+
+    def test_off_station_is_not_deployed_but_uses_baseline(self):
+        start = datetime(2026, 11, 2, 0, 0, tzinfo=timezone.utc)
+        base = {"KT52P1": {(start + i * timedelta(minutes=15)).isoformat(): "available" for i in range(N)}}
+        view = view_for(crew(), p1=window("07:00", "24:00", "Off Station", "Available"), baseline=base)
+        app = view.appliances["KT52P1"]
+        self.assertFalse(app.deployed)
+        tl = view.timeline
         self.assertEqual(app.effective[tl.index_at(NOW)], "off_station")
         self.assertEqual(app.effective[tl.index_at(NOW + timedelta(hours=4))], "available")
+
+    def test_planned_off_station_shown_as_is(self):
+        # away 07:00-09:00 now (ends before midnight) and again 19:00-21:00: both real
+        p1 = lambda i: "Off Station" if (28 <= i < 36 or 76 <= i < 84) else "Available"
+        view = view_for(crew(), p1=p1, baseline={"KT52P1": {}})
+        app = view.appliances["KT52P1"]
+        self.assertEqual(app.effective[33], "off_station")  # 08:15, still away
+        self.assertEqual(app.effective[80], "off_station")  # 20:00, planned
+        self.assertFalse(app.deployed)
+
+    def test_repaint_spanning_days_replaced(self):
+        d2 = day_for(crew(), p1=lambda i: "At Incident", d=DAY + timedelta(days=1))
+        d1 = day_for(crew(), p1=window("07:00", "24:00", "At Incident", "Available"))
+        view = build_view([d1, d2], CFG, {"KT52P1": {}}, NOW)
+        app = view.appliances["KT52P1"]
+        self.assertTrue(app.deployed)
+        self.assertEqual(app.effective[N + 10], "unknown")  # tomorrow: repaint, no baseline
 
     def test_no_baseline_future_unknown(self):
         view = view_for(crew(), p1=window("07:00", "24:00", "Off Station", "Available"))
@@ -260,7 +290,8 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(R.slot_colour("alternate", False), R.APP_ONLY)
         self.assertEqual(R.slot_colour("off_the_run", True), R.ME_ONLY)
         self.assertEqual(R.slot_colour("off_the_run", False), R.NOTHING)
-        self.assertEqual(R.slot_colour("off_station", True), R.OUT)
+        self.assertEqual(R.slot_colour("at_incident", True), R.INCIDENT)
+        self.assertEqual(R.slot_colour("off_station", False), R.AWAY)
         self.assertEqual(R.slot_colour("unknown", False), R.NO_DATA)
 
 
